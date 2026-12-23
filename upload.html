@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Upload Game — HTML Game Hub</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-storage-compat.js"></script>
+</head>
+<body>
+  <nav class="navbar">
+    <div class="nav-container">
+      <a href="index.html" class="logo">🎮 <span>HTML Game Hub</span></a>
+      <div class="nav-links">
+        <a href="index.html">Beranda</a>
+        <a href="upload.html" class="active">Upload</a>
+        <a href="profile.html">Profil</a>
+      </div>
+      <div id="auth-area"></div>
+    </div>
+  </nav>
+
+  <main class="container">
+    <div class="page-header">
+      <h1>⬆ Upload Game HTML5</h1>
+      <p>Upload file .html game buatanmu. Single file HTML (bisa include CSS & JS inline).</p>
+    </div>
+
+    <div class="form-card">
+      <form id="upload-form">
+        <div class="form-group">
+          <label for="title">Judul Game *</label>
+          <input type="text" id="title" required maxlength="80" placeholder="Contoh: Space Shooter 3000">
+        </div>
+
+        <div class="form-group">
+          <label for="description">Deskripsi</label>
+          <textarea id="description" maxlength="500" placeholder="Ceritakan sedikit tentang gamenya..."></textarea>
+        </div>
+
+        <div class="form-group">
+          <label for="category">Kategori *</label>
+          <select id="category" required>
+            <option value="">Pilih kategori</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="tags">Tags (pisahkan koma)</label>
+          <input type="text" id="tags" placeholder="shooter, space, 2d">
+          <p class="hint">Contoh: puzzle, casual, multiplayer</p>
+        </div>
+
+        <div class="form-group">
+          <label for="thumbnail">Thumbnail (opsional, max 2MB)</label>
+          <input type="file" id="thumbnail" accept="image/*">
+          <p class="hint">Rekomendasi 16:9, minimal 400×225 px</p>
+        </div>
+
+        <div class="form-group">
+          <label for="html-file">File Game HTML *</label>
+          <input type="file" id="html-file" accept=".html,.htm" required>
+          <p class="hint">Hanya file .html / .htm (CSS & JS harus inline atau relative sederhana)</p>
+        </div>
+
+        <div class="form-group">
+          <label>Atau paste kode HTML langsung</label>
+          <textarea id="html-content" rows="8" placeholder="<!DOCTYPE html>..."></textarea>
+          <p class="hint">Kalau isi ini, file upload diabaikan</p>
+        </div>
+
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary" id="submit-btn">🚀 Publish Game</button>
+          <a href="index.html" class="btn btn-secondary">Batal</a>
+        </div>
+      </form>
+    </div>
+  </main>
+
+  <script src="js/firebase-config.js"></script>
+  <script src="js/utils.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/games.js"></script>
+  <script>
+    const catSelect = document.getElementById('category');
+    CATEGORIES.forEach(c => {
+      const opt = document.createElement('option');
+      opt.value = c;
+      opt.textContent = c;
+      catSelect.appendChild(opt);
+    });
+
+    (async () => {
+      const ok = await requireAuth();
+      if (!ok) return;
+    })();
+
+    document.getElementById('upload-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('submit-btn');
+      btn.disabled = true;
+      btn.textContent = 'Mengupload...';
+
+      try {
+        let htmlContent = document.getElementById('html-content').value.trim();
+
+        if (!htmlContent) {
+          const fileInput = document.getElementById('html-file');
+          if (!fileInput.files[0]) throw new Error('Pilih file HTML atau paste kodenya');
+          htmlContent = await fileInput.files[0].text();
+        }
+
+        if (htmlContent.length < 50) throw new Error('Konten HTML terlalu pendek');
+
+        let thumbnailUrl = '';
+        const thumbFile = document.getElementById('thumbnail').files[0];
+        if (thumbFile) {
+          thumbnailUrl = await uploadThumbnail(thumbFile);
+        }
+
+        const tagsRaw = document.getElementById('tags').value;
+        const tags = tagsRaw ? tagsRaw.split(',').map(t => t.trim()).filter(Boolean) : [];
+
+        const gameId = await uploadGame({
+          title: document.getElementById('title').value,
+          description: document.getElementById('description').value,
+          category: document.getElementById('category').value,
+          tags,
+          htmlContent,
+          thumbnail: thumbnailUrl
+        });
+
+        showToast('Game berhasil di-publish! 🎉', 'success');
+        setTimeout(() => location.href = `play.html?id=${gameId}`, 1200);
+      } catch (err) {
+        console.error(err);
+        showToast(err.message || 'Gagal upload', 'error');
+        btn.disabled = false;
+        btn.textContent = '🚀 Publish Game';
+      }
+    });
+  </script>
+</body>
+</html>
