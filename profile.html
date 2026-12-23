@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Profil — HTML Game Hub</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-storage-compat.js"></script>
+</head>
+<body>
+  <nav class="navbar">
+    <div class="nav-container">
+      <a href="index.html" class="logo">🎮 <span>HTML Game Hub</span></a>
+      <div class="nav-links">
+        <a href="index.html">Beranda</a>
+        <a href="upload.html">Upload</a>
+        <a href="profile.html" class="active">Profil</a>
+      </div>
+      <div id="auth-area"></div>
+    </div>
+  </nav>
+
+  <main class="container">
+    <div id="profile-content">
+      <div class="loading-state">
+        <div class="spinner"></div>
+        <p>Memuat profil...</p>
+      </div>
+    </div>
+  </main>
+
+  <script src="js/firebase-config.js"></script>
+  <script src="js/utils.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/games.js"></script>
+  <script>
+    let activeTab = 'mygames';
+
+    async function loadProfile() {
+      const ok = await requireAuth();
+      if (!ok) return;
+
+      const content = document.getElementById('profile-content');
+      content.innerHTML = `
+        <div class="profile-header">
+          <img src="${currentUser.photoURL || 'https://via.placeholder.com/80'}" alt="avatar">
+          <div>
+            <h1>${sanitizeHTML(currentUser.displayName || 'Player')}</h1>
+            <p style="color:var(--text-secondary)">${sanitizeHTML(currentUser.email || '')}</p>
+            ${currentUserData?.role === 'admin' ? '<span class="status-badge status-approved" style="margin-top:0.4rem">Admin</span>' : ''}
+          </div>
+        </div>
+
+        <div class="profile-tabs">
+          <button class="${activeTab === 'mygames' ? 'active' : ''}" onclick="switchTab('mygames')">Game Saya</button>
+          <button class="${activeTab === 'favorites' ? 'active' : ''}" onclick="switchTab('favorites')">Favorit</button>
+        </div>
+
+        <div id="tab-content">
+          <div class="loading-state"><div class="spinner"></div></div>
+        </div>
+      `;
+
+      loadTabContent();
+    }
+
+    function switchTab(tab) {
+      activeTab = tab;
+      document.querySelectorAll('.profile-tabs button').forEach(btn => {
+        btn.classList.toggle('active', btn.textContent.toLowerCase().includes(tab === 'mygames' ? 'saya' : 'favorit'));
+      });
+      loadTabContent();
+    }
+
+    async function loadTabContent() {
+      const container = document.getElementById('tab-content');
+      container.innerHTML = `<div class="loading-state"><div class="spinner"></div></div>`;
+
+      try {
+        let games = [];
+        if (activeTab === 'mygames') {
+          const snap = await db.collection('games')
+            .where('authorId', '==', currentUser.uid)
+            .orderBy('createdAt', 'desc')
+            .limit(50)
+            .get();
+          games = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        } else {
+          const favIds = currentUserData?.favorites || [];
+          if (favIds.length === 0) {
+            container.innerHTML = `<div class="empty-state"><h3>Belum ada favorit</h3><p>Like game yang kamu suka lalu klik Favorit.</p></div>`;
+            return;
+          }
+          const promises = favIds.slice(0, 30).map(id => getGameById(id));
+          const results = await Promise.all(promises);
+          games = results.filter(g => g && g.status === 'approved');
+        }
+
+        if (games.length === 0) {
+          container.innerHTML = `
+            <div class="empty-state">
+              <h3>${activeTab === 'mygames' ? 'Belum upload game' : 'Belum ada favorit'}</h3>
+              <a href="${activeTab === 'mygames' ? 'upload.html' : 'index.html'}" class="btn btn-primary" style="margin-top:1rem">
+                ${activeTab === 'mygames' ? '⬆ Upload Game' : 'Jelajahi Game'}
+              </a>
+            </div>`;
+          return;
+        }
+
+        container.innerHTML = `<div class="game-grid">${games.map(g => createGameCard(g)).join('')}</div>`;
+      } catch (err) {
+        console.error(err);
+        container.innerHTML = `<div class="empty-state"><h3>Gagal memuat</h3><p>${err.message}</p></div>`;
+      }
+    }
+
+    window.addEventListener('authChanged', loadProfile);
+    setTimeout(loadProfile, 600);
+  </script>
+</body>
+</html>
