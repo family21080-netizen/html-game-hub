@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HTML Game Hub — Main & Upload Game HTML5</title>
+  <meta name="description" content="Platform gratis untuk upload, main, dan share game HTML5. Login dengan Google.">
+  <link rel="stylesheet" href="css/style.css">
+  <!-- Firebase SDK -->
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-storage-compat.js"></script>
+</head>
+<body>
+  <!-- Navbar -->
+  <nav class="navbar">
+    <div class="nav-container">
+      <a href="index.html" class="logo">🎮 <span>HTML Game Hub</span></a>
+      <div class="nav-links" id="nav-links">
+        <a href="index.html" class="active">Beranda</a>
+        <a href="upload.html">Upload</a>
+        <a href="profile.html">Profil</a>
+      </div>
+      <div id="auth-area">
+        <!-- diisi oleh auth.js -->
+      </div>
+    </div>
+  </nav>
+
+  <main class="container">
+    <!-- Hero -->
+    <section class="hero">
+      <h1>Main & Bagikan <span>Game HTML5</span></h1>
+      <p>Upload game HTML buatanmu, mainkan game orang lain, like, favoritkan, dan komentari. Gratis & mudah.</p>
+      <div style="display:flex;gap:0.75rem;justify-content:center;flex-wrap:wrap;">
+        <a href="upload.html" class="btn btn-primary">⬆ Upload Game</a>
+        <button class="btn btn-secondary" onclick="document.getElementById('games-section').scrollIntoView({behavior:'smooth'})">▶ Jelajahi Game</button>
+      </div>
+    </section>
+
+    <!-- Filters -->
+    <div class="filters" id="games-section">
+      <div class="search-box">
+        <input type="text" id="search-input" placeholder="Cari game..." oninput="debounceSearch()">
+      </div>
+      <select class="select-box" id="category-filter" onchange="loadGames()">
+        <option value="all">Semua Kategori</option>
+      </select>
+      <select class="select-box" id="sort-filter" onchange="loadGames()">
+        <option value="newest">Terbaru</option>
+        <option value="popular">Terpopuler</option>
+        <option value="plays">Paling Dimainkan</option>
+      </select>
+    </div>
+
+    <!-- Game Grid -->
+    <div id="game-grid" class="game-grid">
+      <div class="loading-state" style="grid-column:1/-1">
+        <div class="spinner"></div>
+        <p>Memuat game...</p>
+      </div>
+    </div>
+  </main>
+
+  <script src="js/firebase-config.js"></script>
+  <script src="js/utils.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/games.js"></script>
+  <script>
+    // Populate categories
+    const catSelect = document.getElementById('category-filter');
+    CATEGORIES.forEach(c => {
+      const opt = document.createElement('option');
+      opt.value = c;
+      opt.textContent = c;
+      catSelect.appendChild(opt);
+    });
+
+    let searchTimeout;
+    function debounceSearch() {
+      clearTimeout(searchTimeout);
+      searchTimeout = setTimeout(loadGames, 300);
+    }
+
+    async function loadGames() {
+      const grid = document.getElementById('game-grid');
+      grid.innerHTML = `<div class="loading-state" style="grid-column:1/-1"><div class="spinner"></div><p>Memuat game...</p></div>`;
+
+      try {
+        const category = document.getElementById('category-filter').value;
+        const sort = document.getElementById('sort-filter').value;
+        const search = document.getElementById('search-input').value;
+
+        const games = await getGames({ category, sort, search, status: 'approved' });
+
+        if (games.length === 0) {
+          grid.innerHTML = `
+            <div class="empty-state" style="grid-column:1/-1">
+              <h3>Belum ada game</h3>
+              <p>Jadilah yang pertama upload game HTML5!</p>
+              <a href="upload.html" class="btn btn-primary" style="margin-top:1rem">⬆ Upload Game</a>
+            </div>`;
+          return;
+        }
+
+        grid.innerHTML = games.map(g => createGameCard(g)).join('');
+      } catch (err) {
+        console.error(err);
+        grid.innerHTML = `
+          <div class="empty-state" style="grid-column:1/-1">
+            <h3>Gagal memuat</h3>
+            <p>${err.message}</p>
+            <p class="hint" style="margin-top:0.5rem">Pastikan Firebase sudah dikonfigurasi di js/firebase-config.js</p>
+          </div>`;
+      }
+    }
+
+    // Load saat auth ready
+    window.addEventListener('authChanged', loadGames);
+    // Fallback jika auth sudah ready
+    setTimeout(loadGames, 800);
+  </script>
+</body>
+</html>
