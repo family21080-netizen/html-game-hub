@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Main Game — HTML Game Hub</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-storage-compat.js"></script>
+</head>
+<body>
+  <nav class="navbar">
+    <div class="nav-container">
+      <a href="index.html" class="logo">🎮 <span>HTML Game Hub</span></a>
+      <div class="nav-links">
+        <a href="index.html">Beranda</a>
+        <a href="upload.html">Upload</a>
+        <a href="profile.html">Profil</a>
+      </div>
+      <div id="auth-area"></div>
+    </div>
+  </nav>
+
+  <main class="container">
+    <div id="play-content">
+      <div class="loading-state">
+        <div class="spinner"></div>
+        <p>Memuat game...</p>
+      </div>
+    </div>
+  </main>
+
+  <script src="js/firebase-config.js"></script>
+  <script src="js/utils.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/games.js"></script>
+  <script>
+    const gameId = getUrlParam('id');
+    let currentGame = null;
+    let liked = false;
+    let favorited = false;
+
+    async function loadPlayPage() {
+      if (!gameId) {
+        document.getElementById('play-content').innerHTML = `
+          <div class="empty-state"><h3>Game tidak ditemukan</h3><a href="index.html" class="btn btn-primary">Kembali</a></div>`;
+        return;
+      }
+
+      try {
+        currentGame = await getGameById(gameId);
+        if (!currentGame || currentGame.status !== 'approved') {
+          if (!(currentUserData?.role === 'admin' && currentGame)) {
+            throw new Error('Game tidak ditemukan atau belum disetujui');
+          }
+        }
+
+        incrementView(gameId);
+        liked = await hasLiked(gameId);
+        favorited = await isFavorite(gameId);
+
+        renderPlayPage();
+        loadComments();
+      } catch (err) {
+        document.getElementById('play-content').innerHTML = `
+          <div class="empty-state">
+            <h3>Gagal memuat</h3>
+            <p>${err.message}</p>
+            <a href="index.html" class="btn btn-primary" style="margin-top:1rem">Kembali ke Beranda</a>
+          </div>`;
+      }
+    }
+
+    function renderPlayPage() {
+      const g = currentGame;
+      document.title = `${g.title} — HTML Game Hub`;
+
+      const blob = new Blob([g.htmlContent], { type: 'text/html' });
+      const gameUrl = URL.createObjectURL(blob);
+
+      document.getElementById('play-content').innerHTML = `
+        <div class="play-layout">
+          <div>
+            <div class="game-frame-wrapper">
+              <iframe id="game-iframe" src="${gameUrl}" sandbox="allow-scripts allow-same-origin allow-pointer-lock" allowfullscreen></iframe>
+            </div>
+            <div style="margin-top:0.75rem;display:flex;gap:0.5rem;">
+              <button class="btn btn-secondary btn-sm" onclick="fullscreenGame()">⛶ Fullscreen</button>
+              <button class="btn btn-secondary btn-sm" onclick="reloadGame()">↻ Reload</button>
+            </div>
+
+            <div class="comments-section">
+              <h2>💬 Komentar</h2>
+              <div class="comment-form" id="comment-form-area">
+                ${currentUser ? `
+                  <textarea id="comment-input" placeholder="Tulis komentar..."></textarea>
+                  <button class="btn btn-primary" onclick="submitComment()">Kirim</button>
+                ` : `<p style="color:var(--text-muted)">Login untuk berkomentar</p>`}
+              </div>
+              <div class="comment-list" id="comment-list">
+                <div class="loading-state"><div class="spinner"></div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="game-info-panel">
+            <h1>${sanitizeHTML(g.title)}</h1>
+            <div class="game-stats">
+              <span>👁 ${formatNumber(g.views || 0)} views</span>
+              <span>▶ ${formatNumber(g.plays || 0)} plays</span>
+              <span>❤ ${formatNumber(g.likes || 0)} likes</span>
+            </div>
+
+            <div class="action-buttons">
+              <button class="btn btn-secondary btn-sm ${liked ? 'active' : ''}" id="like-btn" onclick="handleLike()">
+                ${liked ? '❤️ Liked' : '🤍 Like'}
+              </button>
+              <button class="btn btn-secondary btn-sm ${favorited ? 'active' : ''}" id="fav-btn" onclick="handleFavorite()">
+                ${favorited ? '⭐ Favorit' : '☆ Favorit'}
+              </button>
+              ${(currentUser && (currentUser.uid === g.authorId || currentUserData?.role === 'admin')) ? `
+                <button class="btn btn-danger btn-sm" onclick="handleDelete()">🗑 Hapus</button>
+              ` : ''}
+            </div>
+
+            <div class="game-description">${sanitizeHTML(g.description || 'Tidak ada deskripsi.')}</div>
+
+            <div style="margin-bottom:0.75rem">
+              <span class="category-tag">${sanitizeHTML(g.category || 'Lainnya')}</span>
+              ${(g.tags || []).map(t => `<span class="category-tag" style="margin-left:0.3rem;background:var(--bg-hover);color:var(--text-secondary)">${sanitizeHTML(t)}</span>`).join('')}
+            </div>
+
+            <div class="author-info">
+              <img src="${g.authorPhoto || 'https://via.placeholder.com/36'}" alt="author">
+              <div>
+                <strong>${sanitizeHTML(g.authorName || 'Anonim')}</strong>
+                <div style="font-size:0.8rem;color:var(--text-muted)">${formatDate(g.createdAt)}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      const iframe = document.getElementById('game-iframe');
+      iframe.addEventListener('load', () => {
+        incrementPlay(gameId);
+      }, { once: true });
+    }
+
+    function fullscreenGame() {
+      const iframe = document.getElementById('game-iframe');
+      if (iframe.requestFullscreen) iframe.requestFullscreen();
+      else if (iframe.webkitRequestFullscreen) iframe.webkitRequestFullscreen();
+    }
+
+    function reloadGame() {
+      const iframe = document.getElementById('game-iframe');
+      iframe.src = iframe.src;
+    }
+
+    async function handleLike() {
+      liked = await toggleLike(gameId);
+      const btn = document.getElementById('like-btn');
+      btn.classList.toggle('active', liked);
+      btn.innerHTML = liked ? '❤️ Liked' : '🤍 Like';
+      currentGame.likes = (currentGame.likes || 0) + (liked ? 1 : -1);
+      document.querySelector('.game-stats').innerHTML = `
+        <span>👁 ${formatNumber(currentGame.views || 0)} views</span>
+        <span>▶ ${formatNumber(currentGame.plays || 0)} plays</span>
+        <span>❤ ${formatNumber(currentGame.likes || 0)} likes</span>
+      `;
+    }
+
+    async function handleFavorite() {
+      favorited = await toggleFavorite(gameId);
+      const btn = document.getElementById('fav-btn');
+      btn.classList.toggle('active', favorited);
+      btn.innerHTML = favorited ? '⭐ Favorit' : '☆ Favorit';
+      showToast(favorited ? 'Ditambahkan ke favorit' : 'Dihapus dari favorit', 'info');
+    }
+
+    async function handleDelete() {
+      if (!confirm('Yakin ingin menghapus game ini?')) return;
+      try {
+        await deleteGame(gameId);
+        showToast('Game dihapus', 'success');
+        setTimeout(() => location.href = 'index.html', 1000);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    async function loadComments() {
+      const list = document.getElementById('comment-list');
+      try {
+        const comments = await getComments(gameId);
+        if (comments.length === 0) {
+          list.innerHTML = `<p style="color:var(--text-muted);text-align:center;padding:1rem">Belum ada komentar. Jadilah yang pertama!</p>`;
+          return;
+        }
+        list.innerHTML = comments.map(c => `
+          <div class="comment-item">
+            <img src="${c.authorPhoto || 'https://via.placeholder.com/36'}" alt="">
+            <div class="comment-body">
+              <div class="comment-header">
+                <strong>${sanitizeHTML(c.authorName)}</strong>
+                <span>${formatDate(c.createdAt)}</span>
+              </div>
+              <div class="comment-text">${sanitizeHTML(c.text)}</div>
+            </div>
+          </div>
+        `).join('');
+      } catch (err) {
+        list.innerHTML = `<p style="color:var(--danger)">Gagal memuat komentar</p>`;
+      }
+    }
+
+    async function submitComment() {
+      const input = document.getElementById('comment-input');
+      const text = input.value.trim();
+      if (!text) return;
+      try {
+        await addComment(gameId, text);
+        input.value = '';
+        showToast('Komentar terkirim', 'success');
+        loadComments();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    window.addEventListener('authChanged', () => {
+      if (currentGame) {
+        hasLiked(gameId).then(v => { liked = v; });
+        isFavorite(gameId).then(v => { favorited = v; });
+        renderPlayPage();
+        loadComments();
+      }
+    });
+
+    setTimeout(loadPlayPage, 500);
+  </script>
+</body>
+</html>
