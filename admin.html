@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Panel — HTML Game Hub</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-storage-compat.js"></script>
+</head>
+<body>
+  <nav class="navbar">
+    <div class="nav-container">
+      <a href="index.html" class="logo">🎮 <span>HTML Game Hub</span></a>
+      <div class="nav-links">
+        <a href="index.html">Beranda</a>
+        <a href="upload.html">Upload</a>
+        <a href="profile.html">Profil</a>
+        <a href="admin.html" class="active">Admin</a>
+      </div>
+      <div id="auth-area"></div>
+    </div>
+  </nav>
+
+  <main class="container">
+    <div class="page-header">
+      <h1>🛡 Admin Panel</h1>
+      <p>Moderasi game yang diupload user.</p>
+    </div>
+
+    <div class="filters">
+      <select class="select-box" id="status-filter" onchange="loadAdminGames()">
+        <option value="all">Semua Status</option>
+        <option value="pending">Pending</option>
+        <option value="approved" selected>Approved</option>
+        <option value="rejected">Rejected</option>
+      </select>
+    </div>
+
+    <div id="admin-content">
+      <div class="loading-state"><div class="spinner"></div><p>Memuat...</p></div>
+    </div>
+  </main>
+
+  <script src="js/firebase-config.js"></script>
+  <script src="js/utils.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/games.js"></script>
+  <script>
+    async function checkAdmin() {
+      const ok = await requireAuth();
+      if (!ok) return false;
+
+      await new Promise(r => setTimeout(r, 400));
+      if (currentUserData?.role !== 'admin') {
+        document.getElementById('admin-content').innerHTML = `
+          <div class="empty-state">
+            <h3>Akses Ditolak</h3>
+            <p>Hanya admin yang bisa mengakses halaman ini.</p>
+            <p class="hint" style="margin-top:0.5rem">Untuk jadi admin: di Firestore → users → [uid kamu] → set field role = "admin"</p>
+            <a href="index.html" class="btn btn-primary" style="margin-top:1rem">Kembali</a>
+          </div>`;
+        return false;
+      }
+      return true;
+    }
+
+    async function loadAdminGames() {
+      const isAdmin = await checkAdmin();
+      if (!isAdmin) return;
+
+      const content = document.getElementById('admin-content');
+      content.innerHTML = `<div class="loading-state"><div class="spinner"></div></div>`;
+
+      try {
+        const status = document.getElementById('status-filter').value;
+        let query = db.collection('games').orderBy('createdAt', 'desc').limit(100);
+        if (status !== 'all') {
+          query = db.collection('games').where('status', '==', status).orderBy('createdAt', 'desc').limit(100);
+        }
+
+        const snap = await query.get();
+        const games = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+
+        if (games.length === 0) {
+          content.innerHTML = `<div class="empty-state"><h3>Tidak ada data</h3></div>`;
+          return;
+        }
+
+        content.innerHTML = `
+          <div style="overflow-x:auto">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th>Judul</th>
+                  <th>Author</th>
+                  <th>Kategori</th>
+                  <th>Status</th>
+                  <th>Stats</th>
+                  <th>Tanggal</th>
+                  <th>Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${games.map(g => `
+                  <tr>
+                    <td><a href="play.html?id=${g.id}" style="color:var(--accent)">${sanitizeHTML(g.title)}</a></td>
+                    <td>${sanitizeHTML(g.authorName || '-')}</td>
+                    <td>${sanitizeHTML(g.category || '-')}</td>
+                    <td><span class="status-badge status-${g.status || 'pending'}">${g.status || 'pending'}</span></td>
+                    <td>👁${g.views||0} ▶${g.plays||0} ❤${g.likes||0}</td>
+                    <td>${formatDate(g.createdAt)}</td>
+                    <td style="display:flex;gap:0.3rem;flex-wrap:wrap">
+                      ${g.status !== 'approved' ? `<button class="btn btn-primary btn-sm" onclick="setStatus('${g.id}','approved')">Approve</button>` : ''}
+                      ${g.status !== 'rejected' ? `<button class="btn btn-secondary btn-sm" onclick="setStatus('${g.id}','rejected')">Reject</button>` : ''}
+                      <button class="btn btn-danger btn-sm" onclick="adminDelete('${g.id}')">Hapus</button>
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+      } catch (err) {
+        console.error(err);
+        content.innerHTML = `<div class="empty-state"><h3>Error</h3><p>${err.message}</p>
+          <p class="hint">Mungkin perlu index composite di Firestore (status + createdAt)</p></div>`;
+      }
+    }
+
+    async function setStatus(id, status) {
+      try {
+        await updateGameStatus(id, status);
+        showToast(`Status diubah ke ${status}`, 'success');
+        loadAdminGames();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    async function adminDelete(id) {
+      if (!confirm('Hapus game ini permanen?')) return;
+      try {
+        await deleteGame(id);
+        showToast('Game dihapus', 'success');
+        loadAdminGames();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    window.addEventListener('authChanged', loadAdminGames);
+    setTimeout(loadAdminGames, 700);
+  </script>
+</body>
+</html>
